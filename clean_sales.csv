@@ -1,0 +1,83 @@
+import matplotlib.pyplot as plt
+import pandas as pd
+import pytest
+
+from src.sales_pipeline import analyze_sales, plot_sales_charts, save_clean_sales
+
+
+def make_featured_sample_df() -> pd.DataFrame:
+    """Return a small DataFrame with engineered columns ready for saving or plotting."""
+    return pd.DataFrame({
+        "date": pd.to_datetime(["2026-03-01", "2026-03-02"]),
+        "product": ["Sugar", "Milk"],
+        "price": [150, 60],
+        "quantity": [2, 5],
+        "payment": ["M-Pesa", "Cash"],
+        "total": [300, 300],
+        "day": ["Sunday", "Monday"],
+    })
+
+
+# ==========================================
+# Tests for save_clean_sales
+# ==========================================
+def test_save_clean_sales_calls_to_csv_without_creating_file(monkeypatch, capsys):
+    df = make_featured_sample_df()
+    recorded = {}
+
+    def fake_to_csv(self, path_or_buf, index=True, **kwargs):
+        recorded["path"] = path_or_buf
+        recorded["index"] = index
+        recorded["rows"] = len(self)
+
+    # Intercept DataFrame.to_csv so no file is written to disk
+    monkeypatch.setattr(pd.DataFrame, "to_csv", fake_to_csv)
+
+    save_clean_sales(df, filename="mock_clean_sales.csv")
+    captured = capsys.readouterr()
+
+    assert recorded["path"] == "mock_clean_sales.csv"
+    assert recorded["index"] is False
+    assert recorded["rows"] == 2
+    assert "Saved 'mock_clean_sales.csv' successfully." in captured.out
+
+
+def test_save_clean_sales_handles_os_error(monkeypatch, capsys):
+    df = make_featured_sample_df()
+
+    def failing_to_csv(self, path_or_buf, index=True, **kwargs):
+        raise OSError("Permission denied")
+
+    monkeypatch.setattr(pd.DataFrame, "to_csv", failing_to_csv)
+
+    save_clean_sales(df, filename="protected_sales.csv")
+    captured = capsys.readouterr()
+
+    assert "Error saving 'protected_sales.csv': Permission denied" in captured.out
+
+
+# ==========================================
+# Tests for plot_sales_charts
+# ==========================================
+def test_plot_sales_charts_runs_without_showing_gui(monkeypatch):
+    df = make_featured_sample_df()
+    summary = analyze_sales(df)
+
+    show_called = {"count": 0}
+    tight_layout_called = {"count": 0}
+
+    def fake_show(*args, **kwargs):
+        show_called["count"] += 1
+
+    def fake_tight_layout(*args, **kwargs):
+        tight_layout_called["count"] += 1
+
+    # Prevent GUI windows from opening and verify plt.show() is invoked once
+    monkeypatch.setattr(plt, "show", fake_show)
+    monkeypatch.setattr(plt, "tight_layout", fake_tight_layout)
+
+    plot_sales_charts(summary)
+
+    assert show_called["count"] == 1
+    assert tight_layout_called["count"] == 1
+    plt.close("all")
